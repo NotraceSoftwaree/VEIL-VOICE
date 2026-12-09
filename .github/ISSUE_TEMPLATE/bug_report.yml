@@ -1,0 +1,32 @@
+name: Сообщить об ошибке
+description: Сбой интерфейса, обработки звука или маршрута микрофона
+title: "[Bug] "
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: "Не прикладывайте записи голоса и личные данные без необходимости."
+  - type: textarea
+    id: problem
+    attributes:
+      label: Что произошло?
+      description: Опишите ожидаемый и фактический результат.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Как повторить?
+      description: Укажите действия по порядку.
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Windows и аудиоустройства
+      placeholder: "Windows 11, микрофон USB, VB-CABLE 4.6"
+  - type: input
+    id: version
+    attributes:
+      label: Версия VEIL VOICE
+      placeholder: "0.4.3"

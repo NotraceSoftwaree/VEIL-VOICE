@@ -1,0 +1,38 @@
+VEIL VOICE v0.4.3 | Windows 10/11 x64
+=====================================
+
+IMPORTANT: EXTRACT ALL FILES BEFORE STARTING!
+Do not open/run .bat files INSIDE WinRAR! It runs them in a temporary
+Rar$... folder and other project files are often missing.
+
+1. In WinRAR, click EXTRACT TO... (or Windows Explorer: EXTRACT ALL).
+2. Open the extracted VEIL_VOICE folder.
+3. Double-click RUN_VEIL.bat.
+4. The Python 3.13 installed on your PC is supported. No need to reinstall.
+5. First launch requires Internet for libraries, later launches are offline.
+
+FOR WINDOWS INSTALLER:
+   Double-click CREATE_SETUP_EXE.bat (after extracting ZIP).
+   It builds a graphical EXE in dist\VeilVoice\VeilVoice.exe.
+   If Inno Setup can be found/installed, also makes
+   dist\installer\VEIL_VOICE_Setup.exe.
+
+IF SOMETHING FAILS:
+   Read the ERROR on-screen or run start_debug.bat.
+   The VB-CABLE driver is downloaded separately from its official website.
+
+Virtual microphone for games/Discord/Telegram etc:
+   If missing, click Download VB-CABLE in VEIL VOICE. On the official
+   VB-Audio website, download and extract the driver, then run
+   VBCABLE_Setup_x64.exe as administrator, click Install Driver and restart Windows.
+   VB-CABLE is donationware by VB-Audio: https://vb-cable.com/
+   In VEIL: output device = CABLE Input.
+   In apps/Windows: microphone = CABLE Output.
+   A program explicitly selecting the physical microphone can still hear
+   the original. No voice changer can guarantee irreversible anonymity.
+
+The release ZIP includes a ready Windows Setup.exe at its root. This source
+folder contains the code and build tools.
+
+Python detected as installed but not found? RUN_VEIL.bat now opens a file picker
+for python.exe. Choose Python 3.13 interpreter once, without changing PATH.
