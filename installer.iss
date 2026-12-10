@@ -1,6 +1,6 @@
 ; VEIL VOICE - per-user Windows GUI installer (Inno Setup 6/7)
 #define AppName "VEIL VOICE"
-#define AppVersion "0.4.5"
+#define AppVersion "0.5.0"
 #define AppExe "VeilVoice.exe"
 
 [Setup]

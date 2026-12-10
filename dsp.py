@@ -1,4 +1,4 @@
-"""Live local-only voice processing. No audio recording and no network I/O."""
+"""Live local-only voice processing with small, chunk-continuous filters."""
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -20,6 +20,9 @@ class VoiceParams:
     tremolo: float = 0.0         # 0..1
     tremolo_hz: float = 5.0      # Hz
     crush_bits: int = 16         # 4..16, 16 disables quantization
+    warmth_db: float = 0.0       # low speech band, -9..9 dB
+    presence_db: float = 0.0     # intelligibility band, -9..9 dB
+    compression: float = 0.0     # gentle voice-level control, 0..1
 
 
 PRESETS: dict[str, VoiceParams] = {
@@ -34,6 +37,9 @@ PRESETS: dict[str, VoiceParams] = {
     "Маска": VoiceParams(-10.0, 300, 2850, 0.36, 0.32, 1.0, -57, 55, 97, 0.19, 5.5, 11),
     "Космос": VoiceParams(4.0, 220, 3000, 0.19, 0.68, 0.0, -59),
     "Винтаж": VoiceParams(-1.0, 450, 2450, 0.55, 0.0, 1.0, -57),
+    "Диктор": VoiceParams(-1.5, 90, 6500, 0.04, 0, 0, -66, warmth_db=3, presence_db=2, compression=0.55),
+    "Кибер": VoiceParams(2.0, 200, 4400, 0.14, 0.22, 0, -60, warmth_db=-2, presence_db=3),
+    "Эфир": VoiceParams(4.0, 280, 5200, 0.03, 0, 1, -67, warmth_db=-4, presence_db=4, compression=0.35),
     "Свой": VoiceParams(),
 }
 
@@ -98,6 +104,10 @@ class VoiceProcessor:
         self.envelope = 0.0
         self.gate_threshold = 10 ** (params.gate_db / 20.0)
         self.gain = 10 ** (params.gain_db / 20.0)
+        self.low_sos = butter(1, 420, btype="lowpass", fs=self.rate, output="sos")
+        self.presence_sos = butter(1, [1500, 3800], btype="bandpass", fs=self.rate, output="sos")
+        self.low_zi = np.zeros((len(self.low_sos), 2), dtype=np.float64)
+        self.presence_zi = np.zeros((len(self.presence_sos), 2), dtype=np.float64)
 
     def process(self, audio: np.ndarray) -> np.ndarray:
         x = audio.astype(np.float32, copy=False)
@@ -109,6 +119,13 @@ class VoiceProcessor:
         # scipy SOS highpass/lowpass filter, preserves filter memory per chunk
         y, self.zi = sosfilt(self.sos, x, zi=self.zi)
         y = self.shift.process(y.astype(np.float32))
+
+        if self.params.warmth_db:
+            low_band, self.low_zi = sosfilt(self.low_sos, y, zi=self.low_zi)
+            y = y + (10 ** (self.params.warmth_db / 20) - 1) * low_band
+        if self.params.presence_db:
+            speech_band, self.presence_zi = sosfilt(self.presence_sos, y, zi=self.presence_zi)
+            y = y + (10 ** (self.params.presence_db / 20) - 1) * speech_band
 
         if self.params.robot > 0:
             t = np.arange(self.robot_index, self.robot_index + len(y), dtype=np.float64)
@@ -129,6 +146,10 @@ class VoiceProcessor:
         if self.params.crush_bits < 16:
             steps = float(2 ** max(4, self.params.crush_bits - 1))
             y = np.round(y * steps) / steps
+
+        if self.params.compression:
+            strength = 1.0 + 3.0 * self.params.compression
+            y = np.tanh(y * strength) / np.tanh(strength)
 
         # Per-sample smoothed envelope; calculated from original mic, not post-FX.
         # lfilter is much faster than a Python sample loop.

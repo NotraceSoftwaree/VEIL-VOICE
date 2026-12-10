@@ -58,7 +58,7 @@ jobs:
       - name: Upload Windows EXE and Setup
         uses: actions/upload-artifact@v4
         with:
-          name: VEIL_VOICE_Windows_v0.4.5
+          name: VEIL_VOICE_Windows_v0.5.0
           path: |
             dist/VeilVoice/**
             dist/installer/VEIL_VOICE_Setup.exe

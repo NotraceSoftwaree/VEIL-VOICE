@@ -1,15 +1,13 @@
-"""Physical microphone -> local DSP -> virtual playback endpoint.
-
-The VB-CABLE recording endpoint acts as the microphone for arbitrary apps.
-No sound files, audio buffers on disk, telemetry or network calls.
-"""
+"""Physical microphone -> local DSP -> virtual playback or explicit WAV recording."""
 from __future__ import annotations
 
 import threading
+import queue
 import numpy as np
 import sounddevice as sd
 
 from dsp import VoiceParams, VoiceProcessor
+from recording import WaveRecorder
 
 
 VIRTUAL_OUTPUT_TOKENS = (
@@ -73,6 +71,11 @@ class AudioEngine:
         self.error = ""
         self.muted = False
         self.samplerate = 48000
+        self.mode = "idle"
+        self.recorder = None
+        self.monitor = None
+        self._monitor_queue = queue.Queue(maxsize=32)
+        self._monitor_pending = np.empty(0, dtype=np.float32)
         self._lock = threading.RLock()
 
     @property
@@ -85,26 +88,129 @@ class AudioEngine:
         if self.stream is not None:
             self.processor = VoiceProcessor(self.samplerate, params)
 
-    def _callback(self, indata, outdata, frames, time_info, callback_status):
-        # Privacy-first: output starts muted and stays muted on every exception.
-        outdata.fill(0)
+    def _process_block(self, indata, frames, callback_status):
         if callback_status:
             self.status = str(callback_status)
         try:
             self.input_level = float(np.sqrt(np.mean(indata[:, 0] ** 2)))
             if self.muted or self.processor is None:
                 self.output_level = 0.0
-                return
+                return np.zeros(frames, dtype=np.float32)
             proc = self.processor
             changed = proc.process(indata[:, 0])
             if changed.shape[0] != frames or not np.all(np.isfinite(changed)):
                 raise ValueError("DSP returned invalid audio")
-            outdata[:] = changed[:, None]
             self.output_level = float(np.sqrt(np.mean(changed ** 2)))
+            if self.recorder is not None:
+                self.recorder.push(changed)
+            if self.monitor is not None:
+                try:
+                    self._monitor_queue.put_nowait(changed.copy())
+                except queue.Full:
+                    pass
+            return changed
         except Exception as exc:
-            outdata.fill(0)
             self.output_level = 0.0
             self.error = f"Обработка остановлена: {exc}"
+            return np.zeros(frames, dtype=np.float32)
+
+    def _callback(self, indata, outdata, frames, time_info, callback_status):
+        outdata.fill(0)
+        outdata[:] = self._process_block(indata, frames, callback_status)[:, None]
+
+    def _record_callback(self, indata, frames, time_info, callback_status):
+        self._process_block(indata, frames, callback_status)
+
+    def _monitor_callback(self, outdata, frames, time_info, callback_status):
+        outdata.fill(0)
+        if callback_status:
+            self.status = str(callback_status)
+        filled = 0
+        while filled < frames:
+            if not len(self._monitor_pending):
+                try:
+                    self._monitor_pending = self._monitor_queue.get_nowait()
+                except queue.Empty:
+                    break
+            n = min(frames - filled, len(self._monitor_pending))
+            outdata[filled:filled+n, :] = self._monitor_pending[:n, None]
+            self._monitor_pending = self._monitor_pending[n:]
+            filled += n
+
+    def start_monitor(self, output_id: int, devices=None):
+        if not self.running:
+            raise RuntimeError("Сначала включи обработку или запись")
+        if self.monitor is not None:
+            self.stop_monitor()
+        devices = devices if devices is not None else query_audio_devices()
+        output = next((d for d in devices if d["id"] == output_id), None)
+        if output is None or not output["outputs"] or looks_virtual(output):
+            raise ValueError("Для прослушивания выбери физические наушники")
+        channels = min(2, output["outputs"])
+        sd.check_output_settings(device=output_id, channels=channels, dtype="float32", samplerate=self.samplerate)
+        self._monitor_pending = np.empty(0, dtype=np.float32)
+        self._monitor_queue = queue.Queue(maxsize=32)
+        monitor = sd.OutputStream(device=output_id, samplerate=self.samplerate, blocksize=512,
+                                  channels=channels, dtype="float32", latency=0.10,
+                                  callback=self._monitor_callback)
+        try:
+            monitor.start()
+        except Exception:
+            monitor.close()
+            raise
+        self.monitor = monitor
+
+    def stop_monitor(self):
+        monitor, self.monitor = self.monitor, None
+        if monitor is not None:
+            try:
+                monitor.stop()
+            finally:
+                monitor.close()
+        self._monitor_queue = queue.Queue(maxsize=32)
+        self._monitor_pending = np.empty(0, dtype=np.float32)
+
+    def start_recording(self, folder):
+        if not self.running:
+            raise RuntimeError("Сначала включи обработку или режим записи")
+        if self.recorder is not None:
+            raise RuntimeError("Запись уже идёт")
+        recorder = WaveRecorder(folder, self.samplerate)
+        path = recorder.start()
+        self.recorder = recorder
+        return path
+
+    def stop_recording(self):
+        recorder, self.recorder = self.recorder, None
+        return recorder.stop() if recorder is not None else None
+
+    def start_record_only(self, physical_mic_id: int, params: VoiceParams, folder, devices=None):
+        with self._lock:
+            self.stop()
+            devices = devices if devices is not None else query_audio_devices()
+            mic = next((d for d in devices if d["id"] == physical_mic_id), None)
+            if mic is None or not mic["inputs"] or looks_virtual(mic):
+                raise ValueError("Выбери физический микрофон")
+            last = None
+            for rate in (48000, 44100):
+                try:
+                    sd.check_input_settings(device=physical_mic_id, channels=1, dtype="float32", samplerate=rate)
+                    self.samplerate = rate
+                    self.params = params
+                    self.processor = VoiceProcessor(rate, params)
+                    recorder = WaveRecorder(folder, rate)
+                    recorder.start()
+                    self.recorder = recorder
+                    self.stream = sd.InputStream(device=physical_mic_id, samplerate=rate, blocksize=512,
+                                                 channels=1, dtype="float32", latency=0.075,
+                                                 callback=self._record_callback)
+                    self.stream.start()
+                    self.mode = "record"
+                    return recorder.path
+                except Exception as exc:
+                    last = exc
+                    self.stop()
+            raise RuntimeError(f"Не удалось открыть микрофон для записи: {last}")
 
     def start(self, physical_mic_id: int, virtual_playback_id: int, params: VoiceParams, devices=None):
         with self._lock:
@@ -149,6 +255,7 @@ class AudioEngine:
                         callback=self._callback,
                     )
                     self.stream.start()
+                    self.mode = "live"
                     return
                 except Exception as exc:
                     last = exc
@@ -159,13 +266,29 @@ class AudioEngine:
             raise RuntimeError(f"Не удалось открыть аудиоустройства: {last}")
 
     def stop(self):
-        if self.stream is not None:
-            stream = self.stream
-            self.stream = None
+        error = None
+        try:
+            self.stop_monitor()
+        except Exception as exc:
+            error = exc
+        stream, self.stream = self.stream, None
+        if stream is not None:
             try:
                 stream.stop()
+            except Exception as exc:
+                error = error or exc
             finally:
-                stream.close()
+                try:
+                    stream.close()
+                except Exception as exc:
+                    error = error or exc
+        try:
+            self.stop_recording()
+        except Exception as exc:
+            error = error or exc
         self.processor = None
+        self.mode = "idle"
         self.input_level = 0.0
         self.output_level = 0.0
+        if error:
+            raise error

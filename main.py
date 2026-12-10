@@ -31,7 +31,7 @@ from driver_setup import launch_driver_setup
 from updater import check_for_update, download_installer
 
 APP_NAME = "VEIL VOICE"
-APP_VERSION = "0.4.5"
+APP_VERSION = "0.5.0"
 INSTANCE_NAME = "VEIL_VOICE_GUI_INSTANCE"
 
 STYLE = r"""
@@ -284,7 +284,7 @@ class VeilWindow(QMainWindow):
         topbar.setContentsMargins(4, 0, 4, 0)
         topbar.addWidget(label("VEIL / VOICE    [ LOCAL AUDIO CONSOLE ]", "eyebrow"))
         topbar.addStretch()
-        topbar.addWidget(label("LOCAL AUDIO  •  GITHUB UPDATES", "pill"))
+        topbar.addWidget(label("LOCAL AUDIO  •  LIVE / RECORD", "pill"))
         outer.addLayout(topbar)
 
         hero = card("hero")
@@ -370,12 +370,53 @@ class VeilWindow(QMainWindow):
         self.driver_notice.hide()
         rl.addWidget(label("В Discord и других программах выбирай для микрофона CABLE Output. "
                            "В этой программе на выходе должен стоять CABLE Input.", "muted"))
+        service_row = QHBoxLayout()
+        service_row.addWidget(label("ПОДКЛЮЧЕНИЕ ЗВОНКОВ", "fieldLabel"))
+        self.service = QComboBox()
+        self.service.addItems(["Discord", "Zoom", "Telegram", "Microsoft Teams", "Google Meet", "Другое приложение"])
+        self.service.currentTextChanged.connect(self._service_changed)
+        service_row.addWidget(self.service, 1)
+        rl.addLayout(service_row)
+        self.service_hint = label("", "muted")
+        rl.addWidget(self.service_hint)
+        self._service_changed(self.service.currentText())
         outer.addWidget(routing)
+
+        capture = card()
+        cl = QVBoxLayout(capture)
+        cl.setContentsMargins(19, 17, 19, 18)
+        cl.setSpacing(10)
+        cl.addWidget(label("02 / Прослушивание и запись", "section"))
+        cl.addWidget(label("Запись включается только вручную и сохраняет обработанный голос в WAV. "
+                           "Для прослушивания используй наушники, чтобы избежать эха.", "muted"))
+        monitor_row = QHBoxLayout()
+        monitor_row.addWidget(label("НАУШНИКИ / ВЫХОД", "fieldLabel"))
+        self.monitor_device = QComboBox()
+        monitor_row.addWidget(self.monitor_device, 1)
+        self.monitor_button = QPushButton("Слушать голос")
+        self.monitor_button.clicked.connect(self._toggle_monitor)
+        monitor_row.addWidget(self.monitor_button)
+        cl.addLayout(monitor_row)
+        record_row = QHBoxLayout()
+        record_row.addWidget(label("ПАПКА ЗАПИСЕЙ", "fieldLabel"))
+        self.record_folder = QLineEdit(str(self.config.value("record_folder", str(Path.home()))))
+        self.record_folder.editingFinished.connect(lambda: self.config.setValue("record_folder", self.record_folder.text()))
+        record_row.addWidget(self.record_folder, 1)
+        choose_folder = QPushButton("Выбрать")
+        choose_folder.clicked.connect(self._choose_record_folder)
+        record_row.addWidget(choose_folder)
+        cl.addLayout(record_row)
+        self.record_button = QPushButton("Начать запись")
+        self.record_button.clicked.connect(self._toggle_recording)
+        cl.addWidget(self.record_button, alignment=Qt.AlignmentFlag.AlignLeft)
+        self.record_status = label("Запись выключена", "muted")
+        cl.addWidget(self.record_status)
+        outer.addWidget(capture)
 
         presets = card()
         pl = QVBoxLayout(presets)
         pl.setContentsMargins(19, 17, 19, 18)
-        pl.addWidget(label("02 / Голосовые режимы", "section"))
+        pl.addWidget(label("03 / Голосовые режимы", "section"))
         pl.addWidget(label("Быстрые режимы. Выбери характер, затем доведи оттенок вручную.", "muted"))
         pg = QGridLayout()
         pg.setSpacing(9)
@@ -384,7 +425,8 @@ class VeilWindow(QMainWindow):
             "Радио": "Узкий спектр", "Синтетик": "Электронная окраска",
             "Робот": "Металлический", "Фантом": "Призрачный",
             "Аноним": "Сильная окраска", "Маска": "Модуляция и сдвиг", "Космос": "Дальний сигнал",
-            "Винтаж": "Плёночный канал", "Свой": "Точная настройка",
+            "Винтаж": "Плёночный канал", "Диктор": "Ровный голос", "Кибер": "Цифровая окраска",
+            "Эфир": "Яркий голос", "Свой": "Точная настройка",
         }
         for i, name in enumerate(PRESETS):
             button = QPushButton(f"{name}\n{descriptions[name]}")
@@ -401,7 +443,7 @@ class VeilWindow(QMainWindow):
         pfl = QVBoxLayout(profiles)
         pfl.setContentsMargins(19, 18, 19, 19)
         pfl.setSpacing(11)
-        pfl.addWidget(label("03 / Мои профили", "section"))
+        pfl.addWidget(label("04 / Мои профили", "section"))
         pfl.addWidget(label("Сохраняй собственные голоса и переключай их за пару нажатий.", "muted"))
         pfr = QHBoxLayout()
         self.profile_name = QLineEdit()
@@ -438,7 +480,7 @@ class VeilWindow(QMainWindow):
         tl = QVBoxLayout(tweaks)
         tl.setContentsMargins(19, 19, 19, 15)
         tl.setSpacing(11)
-        tl.addWidget(label("04 / Тонкая настройка", "section"))
+        tl.addWidget(label("05 / Тонкая настройка", "section"))
         self._add_slider(tl, "pitch", "Высота голоса", -120, 120, 10.0, "полутона")
         self._add_slider(tl, "low_cut", "Срез низких частот", 60, 600, 1.0, "Гц")
         self._add_slider(tl, "high_cut", "Срез высоких частот", 1500, 8000, 1.0, "Гц")
@@ -451,6 +493,9 @@ class VeilWindow(QMainWindow):
         self._add_slider(tl, "tremolo", "Пульсация голоса", 0, 100, 100.0, "%")
         self._add_slider(tl, "tremolo_hz", "Частота пульсации", 10, 120, 10.0, "Гц")
         self._add_slider(tl, "crush_bits", "Разрядность эффекта", 4, 16, 1.0, "бит")
+        self._add_slider(tl, "warmth_db", "Теплота голоса", -9, 9, 1.0, "дБ")
+        self._add_slider(tl, "presence_db", "Чёткость речи", -9, 9, 1.0, "дБ")
+        self._add_slider(tl, "compression", "Выравнивание громкости", 0, 100, 100.0, "%")
         outer.addWidget(tweaks)
 
         bottom = card("footerPanel")
@@ -498,7 +543,7 @@ class VeilWindow(QMainWindow):
         tools.addWidget(open_cable)
         tools.addStretch()
         bl.addLayout(tools)
-        bl.addWidget(label("Обработка голоса локальная, без записи аудио; сеть используется для проверки обновлений. "
+        bl.addWidget(label("Обработка голоса локальная; WAV создаётся только после нажатия записи. Сеть используется для проверки обновлений. "
                            "Крестик сворачивает VEIL в трей; полное закрытие — через меню значка. "
                            "Нельзя гарантировать анонимность: другое приложение может выбрать физический микрофон напрямую.", "muted"))
         outer.addWidget(bottom)
@@ -506,7 +551,7 @@ class VeilWindow(QMainWindow):
         updates = card()
         ul = QVBoxLayout(updates)
         ul.setContentsMargins(19, 16, 19, 17)
-        ul.addWidget(label(f"05 / Обновления · версия {APP_VERSION}", "section"))
+        ul.addWidget(label(f"06 / Обновления · версия {APP_VERSION}", "section"))
         self.update_status = label("Проверка релизов GitHub при запуске и во время работы.", "muted")
         self.update_status.setTextFormat(Qt.TextFormat.PlainText)
         ul.addWidget(self.update_status)
@@ -793,10 +838,13 @@ class VeilWindow(QMainWindow):
     def _refresh_devices(self, fresh=False):
         old_mic = str(self.mic.currentData() or self.config.value("mic", ""))
         old_cable = str(self.cable.currentData() or self.config.value("cable", ""))
+        old_monitor = str(self.monitor_device.currentData() or self.config.value("monitor", ""))
         self.mic.blockSignals(True)
         self.cable.blockSignals(True)
+        self.monitor_device.blockSignals(True)
         self.mic.clear()
         self.cable.clear()
+        self.monitor_device.clear()
         try:
             self.devices = query_audio_devices(reinitialize=fresh and self.engine.stream is None)
         except Exception as exc:
@@ -809,14 +857,18 @@ class VeilWindow(QMainWindow):
                 self.mic.addItem(text, dev["signature"])
             if dev["outputs"] and looks_virtual(dev) and not is_multichannel_cable(dev):
                 self.cable.addItem(text, dev["signature"])
+            if dev["outputs"] and not looks_virtual(dev) and not is_default_device_alias(dev):
+                self.monitor_device.addItem(text, dev["signature"])
         self._set_current_data(self.mic, old_mic)
         if old_cable and "cable in 16ch" not in old_cable.casefold():
             self._set_current_data(self.cable, old_cable)
         else:
             self._select_standard_cable()
         self._auto_match_cable()
+        self._set_current_data(self.monitor_device, old_monitor)
         self.mic.blockSignals(False)
         self.cable.blockSignals(False)
+        self.monitor_device.blockSignals(False)
         self._save_route()
         self.driver_notice.setVisible(self.cable.count() == 0)
         self._refresh_start_button()
@@ -878,6 +930,70 @@ class VeilWindow(QMainWindow):
         if self.cable.currentData():
             self.config.setValue("cable", self.cable.currentData())
 
+    def _service_changed(self, name):
+        hints = {
+            "Discord": "Настройки пользователя → Голос и видео → Устройство ввода: CABLE Output. Проверь индикатор входа Discord.",
+            "Zoom": "Настройки → Звук → Микрофон: CABLE Output. Проверь звук до входа в конференцию.",
+            "Telegram": "Настройки Telegram Desktop → Звонки → Микрофон: CABLE Output. Проверь тестовым звонком.",
+            "Microsoft Teams": "Настройки → Устройства → Микрофон: CABLE Output. Сделай тестовый звонок.",
+            "Google Meet": "Перед входом в встречу открой настройки звука → Микрофон: CABLE Output.",
+            "Другое приложение": "В настройках звука приложения выбери CABLE Output как микрофон и проверь уровень входа.",
+        }
+        self.service_hint.setText(hints.get(name, hints["Другое приложение"]))
+
+    def _choose_record_folder(self):
+        folder = QFileDialog.getExistingDirectory(self, "Папка для записей WAV", self.record_folder.text())
+        if folder:
+            self.record_folder.setText(folder)
+            self.config.setValue("record_folder", folder)
+
+    def _toggle_recording(self):
+        try:
+            if self.engine.recorder is not None:
+                if self.engine.mode == "record":
+                    path = self.engine.recorder.path
+                    self.engine.stop()
+                else:
+                    path = self.engine.stop_recording()
+                self.record_status.setText(f"Сохранено: {path}")
+            else:
+                folder = self.record_folder.text().strip()
+                if self.engine.running:
+                    path = self.engine.start_recording(folder)
+                else:
+                    mic = self._device_for_combo(self.mic)
+                    if mic is None:
+                        raise ValueError("Выбери физический микрофон")
+                    path = self.engine.start_record_only(mic["id"], self.params, folder, devices=self.devices)
+                self.config.setValue("record_folder", folder)
+                self.record_status.setText(f"● Запись: {path}")
+        except Exception as exc:
+            QMessageBox.warning(self, "Запись голоса", str(exc))
+        self._refresh_record_controls()
+        self._refresh_start_button()
+
+    def _toggle_monitor(self):
+        try:
+            if self.engine.monitor is not None:
+                self.engine.stop_monitor()
+            else:
+                device = self._device_for_combo(self.monitor_device)
+                if device is None:
+                    raise ValueError("Выбери физические наушники или выход")
+                self.engine.start_monitor(device["id"], devices=self.devices)
+                self.config.setValue("monitor", device["signature"])
+        except Exception as exc:
+            QMessageBox.warning(self, "Прослушивание", str(exc))
+        self._refresh_record_controls()
+
+    def _refresh_record_controls(self):
+        self.monitor_button.setText("Выключить прослушивание" if self.engine.monitor is not None else "Слушать голос")
+        self.record_button.setText("Остановить запись" if self.engine.recorder is not None else "Начать запись")
+        if self.engine.recorder is not None:
+            self.record_button.setStyleSheet("background:#593b43; color:#fff;")
+        else:
+            self.record_button.setStyleSheet("")
+
     def _device_for_combo(self, combo):
         sig = combo.currentData()
         return next((d for d in self.devices if d["signature"] == sig), None)
@@ -892,8 +1008,13 @@ class VeilWindow(QMainWindow):
 
     def _toggle_audio(self):
         if self.engine.running:
+            was_record_only = self.engine.mode == "record"
+            recording_path = self.engine.recorder.path if self.engine.recorder is not None else None
             restored = self._stop_audio()
-            self.status_label.setText("●  Остановлено. Обычный микрофон Windows восстановлен" if restored else
+            if recording_path:
+                self.record_status.setText(f"Сохранено: {recording_path}")
+            self.status_label.setText("●  Запись остановлена" if was_record_only else
+                                      "●  Остановлено. Обычный микрофон Windows восстановлен" if restored else
                                       "●  Остановлено. Не удалось вернуть микрофон Windows")
         else:
             inp = self._device_for_combo(self.mic)
@@ -916,10 +1037,12 @@ class VeilWindow(QMainWindow):
                 QMessageBox.critical(self, "Аудио не запустилось", str(exc))
                 self.status_label.setText("●  Ошибка подключения. Звук отключён")
         self._refresh_start_button()
+        self._refresh_record_controls()
 
     def _refresh_start_button(self):
         is_on = self.engine.running
-        self.start_button.setText("ОСТАНОВИТЬ" if is_on else
+        self.start_button.setText("ОСТАНОВИТЬ ЗАПИСЬ" if is_on and self.engine.mode == "record" else
+                                  "ОСТАНОВИТЬ" if is_on else
                                   "НАСТРОИТЬ МИКРОФОН" if self.cable.count() == 0 else "АКТИВИРОВАТЬ")
         self.status_chip.setText("●  LIVE / ОБРАБОТКА АКТИВНА" if is_on else "●  ДВИЖОК ВЫКЛЮЧЕН")
         self.start_button.setProperty("active", "true" if is_on else "false")
@@ -940,6 +1063,21 @@ class VeilWindow(QMainWindow):
             self.engine.status = ""
         if self.engine.running and self.mute.isChecked():
             self.status_label.setText("●  Микрофон выключен")
+        if self.engine.recorder is not None:
+            if self.engine.recorder.error:
+                error = self.engine.recorder.error
+                try:
+                    if self.engine.mode == "record":
+                        self.engine.stop()
+                    else:
+                        self.engine.stop_recording()
+                except OSError:
+                    pass
+                self.record_status.setText(error)
+                self._refresh_record_controls()
+                self._refresh_start_button()
+            elif self.engine.recorder.dropped_blocks:
+                self.record_status.setText(f"● Запись: пропущено блоков {self.engine.recorder.dropped_blocks}; выбери более быстрый диск")
 
     def _toggle_autostart(self, enabled):
         try:
@@ -1001,6 +1139,7 @@ class VeilWindow(QMainWindow):
         except Exception:
             self.default_capture.restore()
             raise
+        self._refresh_record_controls()
         return self.default_capture.restore()
 
     def closeEvent(self, event):
