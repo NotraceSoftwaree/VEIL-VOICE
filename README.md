@@ -5,10 +5,10 @@
 <p align="center"><strong>Локальная смена голоса в реальном времени для Windows</strong></p>
 
 [![Windows build](https://github.com/NotraceSoftwaree/VEIL-VOICE/actions/workflows/build-windows.yml/badge.svg)](https://github.com/NotraceSoftwaree/VEIL-VOICE/actions/workflows/build-windows.yml)
-![Latest published version](https://img.shields.io/badge/release-0.4.3-39d9b0)
+![Latest published version](https://img.shields.io/badge/release-0.5.0-39d9b0)
 ![License](https://img.shields.io/badge/license-MIT-39d9b0)
 
-**[Скачать установщик VEIL VOICE v0.4.3](https://github.com/NotraceSoftwaree/VEIL-VOICE/releases/download/v0.4.3/VEIL_VOICE_Setup_v0.4.3.exe)** · [Все файлы релиза](https://github.com/NotraceSoftwaree/VEIL-VOICE/releases/tag/v0.4.3)
+**[Скачать установщик VEIL VOICE v0.5.0](https://github.com/NotraceSoftwaree/VEIL-VOICE/releases/download/v0.5.0/VEIL_VOICE_Setup_v0.5.0.exe)** · [Все файлы релиза](https://github.com/NotraceSoftwaree/VEIL-VOICE/releases/tag/v0.5.0)
 
 Для виртуального микрофона отдельно установите [VB-CABLE с сайта производителя](https://vb-audio.com/Cable/).
 
@@ -16,7 +16,6 @@
 
 > Это исходный проект. Работа со звуком на конкретных устройствах требует проверки после установки виртуального кабеля.
 
-В текущей ветке готовится версия 0.5.0; ссылка выше ведёт на опубликованную 0.4.3.
 
 ## Возможности
 
