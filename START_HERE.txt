@@ -1,4 +1,4 @@
-VEIL VOICE v0.4.3 | Windows 10/11 x64
+VEIL VOICE v0.4.4 | Windows 10/11 x64
 =====================================
 
 IMPORTANT: EXTRACT ALL FILES BEFORE STARTING!
@@ -9,7 +9,7 @@ Rar$... folder and other project files are often missing.
 2. Open the extracted VEIL_VOICE folder.
 3. Double-click RUN_VEIL.bat.
 4. The Python 3.13 installed on your PC is supported. No need to reinstall.
-5. First launch requires Internet for libraries, later launches are offline.
+5. First launch requires Internet for libraries; later releases are checked on GitHub.
 
 FOR WINDOWS INSTALLER:
    Double-click CREATE_SETUP_EXE.bat (after extracting ZIP).

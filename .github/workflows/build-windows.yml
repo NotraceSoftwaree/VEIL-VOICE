@@ -4,6 +4,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main, master]
+    tags: ["v*"]
     paths:
       - "**.py"
       - "requirements.txt"
@@ -14,6 +15,8 @@ on:
 jobs:
   windows:
     runs-on: windows-2022
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -55,9 +58,25 @@ jobs:
       - name: Upload Windows EXE and Setup
         uses: actions/upload-artifact@v4
         with:
-          name: VEIL_VOICE_Windows_v0.4.3
+          name: VEIL_VOICE_Windows_v0.4.4
           path: |
             dist/VeilVoice/**
             dist/installer/VEIL_VOICE_Setup.exe
           if-no-files-found: error
           retention-days: 30
+      - name: Publish installer for version tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = '${{ github.ref_name }}'
+          $version = $tag.Substring(1)
+          $configured = '#define AppVersion "' + $version + '"'
+          if (!(Select-String -Path installer.iss -SimpleMatch $configured -Quiet)) {
+            throw "Tag $tag does not match installer.iss"
+          }
+          $asset = "dist/installer/VEIL_VOICE_Setup_$tag.exe"
+          Copy-Item 'dist/installer/VEIL_VOICE_Setup.exe' $asset
+          gh release create $tag $asset --verify-tag --title "VEIL VOICE $tag" --generate-notes
+          if ($LASTEXITCODE -ne 0) { throw 'Release publishing failed' }

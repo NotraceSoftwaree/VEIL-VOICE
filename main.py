@@ -5,13 +5,16 @@ from __future__ import annotations
 
 import json
 import os
+import queue
+import subprocess
 import sys
 import math
+import threading
 import time
 from dataclasses import asdict
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QSettings, QTimer, QUrl, QRectF
+from PySide6.QtCore import Qt, QSettings, QTimer, QUrl, QRectF, QEvent
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtGui import QAction, QIcon, QPainter, QColor, QPixmap, QPen, QRadialGradient, QBrush, QDesktopServices, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
@@ -25,9 +28,10 @@ from audio_engine import (AudioEngine, is_default_device_alias, is_multichannel_
                           is_standard_cable_input, looks_virtual, query_audio_devices)
 from audio_defaults import DefaultCaptureSession
 from driver_setup import launch_driver_setup
+from updater import check_for_update, download_installer
 
 APP_NAME = "VEIL VOICE"
-APP_VERSION = "0.4.3"
+APP_VERSION = "0.4.4"
 INSTANCE_NAME = "VEIL_VOICE_GUI_INSTANCE"
 
 STYLE = r"""
@@ -244,6 +248,17 @@ class VeilWindow(QMainWindow):
         self.device_timer = QTimer(self)
         self.device_timer.timeout.connect(self._refresh_devices_if_missing)
         self.device_timer.start(5000)
+        self._update_queue = queue.SimpleQueue()
+        self._update_busy = False
+        self._update_last_check = 0.0
+        self._available_update = None
+        self.update_timer = QTimer(self)
+        self.update_timer.timeout.connect(self._poll_updates)
+        self.update_timer.start(250)
+        self.update_interval = QTimer(self)
+        self.update_interval.timeout.connect(self._check_updates)
+        self.update_interval.start(10 * 60 * 1000)
+        QTimer.singleShot(3000, self._check_updates)
 
     def _load_params(self):
         if self.current_preset != "Свой":
@@ -269,7 +284,7 @@ class VeilWindow(QMainWindow):
         topbar.setContentsMargins(4, 0, 4, 0)
         topbar.addWidget(label("VEIL / VOICE    [ LOCAL AUDIO CONSOLE ]", "eyebrow"))
         topbar.addStretch()
-        topbar.addWidget(label("OFFLINE  •  NO CLOUD", "pill"))
+        topbar.addWidget(label("LOCAL AUDIO  •  GITHUB UPDATES", "pill"))
         outer.addLayout(topbar)
 
         hero = card("hero")
@@ -483,11 +498,126 @@ class VeilWindow(QMainWindow):
         tools.addWidget(open_cable)
         tools.addStretch()
         bl.addLayout(tools)
-        bl.addWidget(label("Полностью локально: без сетевых запросов и без записи аудио. "
-                           "Закрытие окна сворачивает VEIL в трей. "
+        bl.addWidget(label("Обработка голоса локальная, без записи аудио; сеть используется для проверки обновлений. "
+                           "Крестик закрывает VEIL. "
                            "Нельзя гарантировать анонимность: другое приложение может выбрать физический микрофон напрямую.", "muted"))
         outer.addWidget(bottom)
+
+        updates = card()
+        ul = QVBoxLayout(updates)
+        ul.setContentsMargins(19, 16, 19, 17)
+        ul.addWidget(label(f"05 / Обновления · версия {APP_VERSION}", "section"))
+        self.update_status = label("Проверка релизов GitHub при запуске и во время работы.", "muted")
+        self.update_status.setTextFormat(Qt.TextFormat.PlainText)
+        ul.addWidget(self.update_status)
+        actions = QHBoxLayout()
+        self.update_check_button = QPushButton("Проверить обновления")
+        self.update_check_button.clicked.connect(lambda: self._check_updates(manual=True))
+        actions.addWidget(self.update_check_button)
+        self.update_install_button = QPushButton("Скачать и установить")
+        self.update_install_button.clicked.connect(self._install_update)
+        self.update_install_button.hide()
+        actions.addWidget(self.update_install_button)
+        self.update_later_button = QPushButton("Позже")
+        self.update_later_button.clicked.connect(self._dismiss_update)
+        self.update_later_button.hide()
+        actions.addWidget(self.update_later_button)
+        actions.addStretch()
+        ul.addLayout(actions)
+        outer.addWidget(updates)
         outer.addStretch()
+
+    def event(self, event):
+        if event.type() == QEvent.Type.WindowActivate and hasattr(self, "_update_queue"):
+            QTimer.singleShot(0, self._check_updates)
+        return super().event(event)
+
+    def _check_updates(self, manual=False):
+        if not getattr(sys, "frozen", False):
+            if manual:
+                self.update_status.setText("Автообновление работает в установленной Windows-версии.")
+            return
+        if self._update_busy or (not manual and time.monotonic() - self._update_last_check < 60):
+            return
+        self._update_busy = True
+        self._update_last_check = time.monotonic()
+        self.update_check_button.setEnabled(False)
+        if manual:
+            self.update_status.setText("Проверяем релизы GitHub…")
+
+        def worker():
+            try:
+                self._update_queue.put(("checked", check_for_update(APP_VERSION), manual))
+            except Exception as exc:
+                self._update_queue.put(("error", str(exc), manual))
+
+        threading.Thread(target=worker, name="veil-update-check", daemon=True).start()
+
+    def _poll_updates(self):
+        while True:
+            try:
+                kind, value, manual = self._update_queue.get_nowait()
+            except queue.Empty:
+                break
+            if kind == "progress":
+                done, total = value
+                self.update_status.setText(f"Загрузка обновления: {done * 100 // total}%")
+                continue
+            self._update_busy = False
+            self.update_check_button.setEnabled(True)
+            self.update_install_button.setEnabled(True)
+            if kind == "error":
+                if manual:
+                    self.update_status.setText(f"Не удалось проверить или скачать обновление: {value}")
+                continue
+            if kind == "checked":
+                self._available_update = value
+                dismissed = str(self.config.value("updates/dismissed_version", ""))
+                if value and (manual or value.version != dismissed):
+                    self.update_status.setText(f"Доступна версия {value.version}. {value.notes[:500]}")
+                    self.update_install_button.show()
+                    self.update_later_button.show()
+                elif not value:
+                    self.update_status.setText("Установлена актуальная версия.")
+                    self.update_install_button.hide()
+                    self.update_later_button.hide()
+            elif kind == "downloaded":
+                self._launch_update(value)
+
+    def _dismiss_update(self):
+        if self._available_update:
+            self.config.setValue("updates/dismissed_version", self._available_update.version)
+        self.update_install_button.hide()
+        self.update_later_button.hide()
+        self.update_status.setText("Напомним при выходе следующей версии. Проверить вручную можно здесь.")
+
+    def _install_update(self):
+        release = self._available_update
+        if self._update_busy or release is None:
+            return
+        self._update_busy = True
+        self.update_install_button.setEnabled(False)
+        self.update_status.setText(f"Загружаем и проверяем версию {release.version}…")
+
+        def worker():
+            try:
+                path = download_installer(
+                    release, lambda done, total: self._update_queue.put(("progress", (done, total), True)))
+                self._update_queue.put(("downloaded", path, True))
+            except Exception as exc:
+                self._update_queue.put(("error", str(exc), True))
+
+        threading.Thread(target=worker, name="veil-update-download", daemon=True).start()
+
+    def _launch_update(self, path):
+        try:
+            if not self._stop_audio():
+                raise RuntimeError("Не удалось вернуть прежний микрофон Windows")
+            subprocess.Popen([str(path)], cwd=str(path.parent))
+        except Exception as exc:
+            self.update_status.setText(f"Не удалось запустить установщик: {exc}")
+            return
+        self._quit()
 
     def _profiles(self) -> dict:
         try:
@@ -762,8 +892,9 @@ class VeilWindow(QMainWindow):
 
     def _toggle_audio(self):
         if self.engine.running:
-            self._stop_audio()
-            self.status_label.setText("●  Остановлено. Виртуальный микрофон молчит")
+            restored = self._stop_audio()
+            self.status_label.setText("●  Остановлено. Обычный микрофон Windows восстановлен" if restored else
+                                      "●  Остановлено. Не удалось вернуть микрофон Windows")
         else:
             inp = self._device_for_combo(self.mic)
             out = self._device_for_combo(self.cable)
@@ -775,7 +906,7 @@ class VeilWindow(QMainWindow):
                 return
             try:
                 self.engine.start(inp["id"], out["id"], self.params, devices=self.devices)
-                if self.default_capture.activate():
+                if self.default_capture.activate(inp["name"]):
                     self.status_label.setText(f"●  Работает · {self.engine.samplerate} Гц · "
                                               f"{self.current_preset}")
                 else:
@@ -847,9 +978,10 @@ class VeilWindow(QMainWindow):
         self.tray = tray
 
     def _stop_from_tray(self):
-        self._stop_audio()
+        restored = self._stop_audio()
         self._refresh_start_button()
-        self.status_label.setText("●  Обработка остановлена")
+        self.status_label.setText("●  Обработка остановлена; обычный микрофон восстановлен" if restored else
+                                  "●  Обработка остановлена; проверь микрофон Windows")
 
     def _restore(self):
         self.showNormal()
@@ -866,8 +998,10 @@ class VeilWindow(QMainWindow):
     def _stop_audio(self):
         try:
             self.engine.stop()
-        finally:
+        except Exception:
             self.default_capture.restore()
+            raise
+        return self.default_capture.restore()
 
     def closeEvent(self, event):
         self.exiting = True

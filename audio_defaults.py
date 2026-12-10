@@ -64,16 +64,34 @@ class DefaultCaptureSession:
         # Ambiguous installations must be resolved in the target application.
         return candidates[0].id if len(candidates) == 1 else None
 
-    def activate(self):
+    def _selected_physical(self, selected_name):
+        if not selected_name:
+            return None
+        name = selected_name.casefold().strip()
+        candidates = [
+            device for device in self.backend.active_capture_devices()
+            if device.FriendlyName
+            and "cable output" not in device.FriendlyName.casefold()
+            and (device.FriendlyName.casefold() == name
+                 or device.FriendlyName.casefold().startswith(name))
+        ]
+        return candidates[0].id if len(candidates) == 1 else None
+
+    def activate(self, selected_physical_name=None):
         if not self.restore():
             raise RuntimeError("Не удалось вернуть прежний микрофон Windows")
         cable = self.find_cable()
         if not cable:
             return False
+        physical = self._selected_physical(selected_physical_name)
         before = {}
         for role in ROLES:
             current = self.backend.current(role)
-            if current and current != cable:
+            if current == cable and physical:
+                # An older VEIL version asked users to make the cable their
+                # permanent default. The selected real mic is the fallback.
+                before[str(role)] = physical
+            elif current and current != cable:
                 before[str(role)] = current
         if not before:
             return True
@@ -81,8 +99,11 @@ class DefaultCaptureSession:
         self._store(pending)  # journal before the first Windows change
         try:
             for key in before:
-                self.backend.set(cable, int(key))
-                if self.backend.current(int(key)) != cable:
+                role = int(key)
+                if self.backend.current(role) == cable:
+                    continue
+                self.backend.set(cable, role)
+                if self.backend.current(role) != cable:
                     raise RuntimeError("Windows не переключила микрофон на CABLE Output")
         except Exception:
             self.restore()

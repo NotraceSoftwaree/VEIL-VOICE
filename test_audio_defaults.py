@@ -21,6 +21,7 @@ class Settings:
 class Backend:
     def __init__(self):
         self.defaults = {0: "mic", 1: "mic", 2: "headset"}
+        self.set_calls = []
         self.devices = [
             SimpleNamespace(id="mic", FriendlyName="Physical microphone"),
             SimpleNamespace(id="headset", FriendlyName="Headset microphone"),
@@ -34,6 +35,7 @@ class Backend:
         return self.devices
 
     def set(self, endpoint_id, role):
+        self.set_calls.append((endpoint_id, role))
         self.defaults[role] = endpoint_id
 
 
@@ -66,6 +68,13 @@ class DefaultCaptureTests(unittest.TestCase):
         self.backend.devices.pop()
         self.assertFalse(self.session.activate())
         self.assertEqual(self.backend.defaults, {0: "mic", 1: "mic", 2: "headset"})
+
+    def test_restores_selected_real_mic_when_cable_was_already_default(self):
+        self.backend.defaults = {0: "cable", 1: "cable", 2: "cable"}
+        self.assertTrue(self.session.activate("Physical microphone"))
+        self.assertEqual(self.backend.set_calls, [])
+        self.assertTrue(self.session.restore())
+        self.assertEqual(self.backend.defaults, {0: "mic", 1: "mic", 2: "mic"})
 
 
 if __name__ == "__main__":
