@@ -1,38 +1,35 @@
-VEIL VOICE v0.4.5 | Windows 10/11 x64
-=====================================
+VEIL VOICE 0.5.0 — быстрый старт
+===============================
 
-IMPORTANT: EXTRACT ALL FILES BEFORE STARTING!
-Do not open/run .bat files INSIDE WinRAR! It runs them in a temporary
-Rar$... folder and other project files are often missing.
+ГОТОВОЕ ПРИЛОЖЕНИЕ
+Скачайте VEIL_VOICE_Setup_v0.5.0.exe на странице релиза:
+https://github.com/NotraceSoftwaree/VEIL-VOICE/releases/tag/v0.5.0
+Запустите установщик. Python для него не нужен.
 
-1. In WinRAR, click EXTRACT TO... (or Windows Explorer: EXTRACT ALL).
-2. Open the extracted VEIL_VOICE folder.
-3. Double-click RUN_VEIL.bat.
-4. The Python 3.13 installed on your PC is supported. No need to reinstall.
-5. First launch requires Internet for libraries; later releases are checked on GitHub.
+ИЗ ИСХОДНИКОВ
+1. Полностью распакуйте ZIP с исходным кодом.
+2. Откройте распакованную папку и запустите RUN_VEIL.bat.
+3. При первом запуске нужны Python 3.11+ x64 и интернет для библиотек.
+4. Если Python не найден, выберите установленный python.exe в окне.
 
-FOR WINDOWS INSTALLER:
-   Double-click CREATE_SETUP_EXE.bat (after extracting ZIP).
-   It builds a graphical EXE in dist\VeilVoice\VeilVoice.exe.
-   If Inno Setup can be found/installed, also makes
-   dist\installer\VEIL_VOICE_Setup.exe.
+Не запускайте BAT-файлы прямо из WinRAR: временная папка может
+не содержать остальные файлы. Если возникла ошибка, запустите
+start_debug.bat и прочитайте сообщение в консоли.
 
-IF SOMETHING FAILS:
-   Read the ERROR on-screen or run start_debug.bat.
-   The VB-CABLE driver is downloaded separately from its official website.
+ЗВОНОК С ИЗМЕНЁННЫМ ГОЛОСОМ
+1. Установите VB-CABLE с https://vb-audio.com/Cable/
+   Драйвер сторонний; после установки перезагрузите Windows.
+2. В VEIL выберите физический микрофон и выход CABLE Input.
+3. Активируйте обработку. В Discord, Zoom, Telegram и других
+   приложениях выберите микрофон CABLE Output.
+4. Проверьте звук тестовым звонком.
 
-Virtual microphone for games/Discord/Telegram etc:
-   If missing, click Download VB-CABLE in VEIL VOICE. On the official
-   VB-Audio website, download and extract the driver, then run
-   VBCABLE_Setup_x64.exe as administrator, click Install Driver and restart Windows.
-   VB-CABLE is donationware by VB-Audio: https://vb-cable.com/
-   In VEIL: output device = CABLE Input.
-   In apps/Windows: microphone = CABLE Output.
-   A program explicitly selecting the physical microphone can still hear
-   the original. No voice changer can guarantee irreversible anonymity.
+ОТДЕЛЬНАЯ ЗАПИСЬ
+В разделе «Прослушивание и запись» укажите папку и нажмите
+«Начать запись». Обработанный голос сохраняется в WAV.
+Для записи без звонка VB-CABLE не нужен.
 
-The release ZIP includes a ready Windows Setup.exe at its root. This source
-folder contains the code and build tools.
-
-Python detected as installed but not found? RUN_VEIL.bat now opens a file picker
-for python.exe. Choose Python 3.13 interpreter once, without changing PATH.
+Кнопка «Остановить» возвращает прежний микрофон Windows.
+Крестик сворачивает VEIL в трей; полный выход — через меню значка.
+Другие приложения могут напрямую выбрать физический микрофон.
+VEIL не гарантирует неузнаваемость голоса.
