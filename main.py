@@ -31,7 +31,7 @@ from driver_setup import launch_driver_setup
 from updater import check_for_update, download_installer
 
 APP_NAME = "VEIL VOICE"
-APP_VERSION = "0.4.4"
+APP_VERSION = "0.4.5"
 INSTANCE_NAME = "VEIL_VOICE_GUI_INSTANCE"
 
 STYLE = r"""
@@ -499,7 +499,7 @@ class VeilWindow(QMainWindow):
         tools.addStretch()
         bl.addLayout(tools)
         bl.addWidget(label("Обработка голоса локальная, без записи аудио; сеть используется для проверки обновлений. "
-                           "Крестик закрывает VEIL. "
+                           "Крестик сворачивает VEIL в трей; полное закрытие — через меню значка. "
                            "Нельзя гарантировать анонимность: другое приложение может выбрать физический микрофон напрямую.", "muted"))
         outer.addWidget(bottom)
 
@@ -1004,6 +1004,14 @@ class VeilWindow(QMainWindow):
         return self.default_capture.restore()
 
     def closeEvent(self, event):
+        if not self.exiting and self.tray:
+            self.hide()
+            event.ignore()
+            if not self.config.value("tray_hint_shown", False, type=bool):
+                self.tray.showMessage(APP_NAME, "VEIL работает в фоне. Полное закрытие — через меню значка.",
+                                      QSystemTrayIcon.MessageIcon.Information, 3500)
+                self.config.setValue("tray_hint_shown", True)
+            return
         self.exiting = True
         self._stop_audio()
         if self.tray:
@@ -1025,7 +1033,7 @@ def main():
         except Exception:
             raise SystemExit(1)
     app = QApplication(sys.argv)
-    app.setQuitOnLastWindowClosed(True)
+    app.setQuitOnLastWindowClosed(not QSystemTrayIcon.isSystemTrayAvailable())
     app.setApplicationName(APP_NAME)
     app.setWindowIcon(make_icon())
 
@@ -1070,6 +1078,7 @@ def main():
         return
 
     window = VeilWindow()
+    app.aboutToQuit.connect(window._stop_audio)
 
     def receive_launch():
         while server.hasPendingConnections():

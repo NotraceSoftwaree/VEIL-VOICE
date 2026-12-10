@@ -1,4 +1,4 @@
-VEIL VOICE v0.4.4 | Windows 10/11 x64
+VEIL VOICE v0.4.5 | Windows 10/11 x64
 =====================================
 
 IMPORTANT: EXTRACT ALL FILES BEFORE STARTING!
